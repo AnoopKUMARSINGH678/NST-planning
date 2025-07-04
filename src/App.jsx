@@ -1,109 +1,154 @@
+// src/App.jsx (enhanced layout with sticky planner support)
+import WeeklyPlanner from "./components/WeeklyPlanner";
+import PDFExportPlanner from "./components/PDFExportPlanner";
+import MasterPlanner from "./components/MasterPlanner";
+import React, { useState, useEffect, useCallback } from "react";
+import AccommodationPlanner from "./components/AccommodationPlanner";
 
-import React, { useState } from 'react';
+const defaultShift = () => ({ start: "", end: "", task: "", color: "#FFFFFF" });
+const defaultDay = () => ({
+  morning: defaultShift(),
+  afternoon1: defaultShift(),
+  afternoon2: defaultShift(),
+  evening: defaultShift(),
+});
+const defaultEmployee = (name = "", color = "#FFD6E8") => ({
+  name,
+  color,
+  week: Array.from({ length: 7 }, defaultDay),
+  isCollapsed: false,
+});
 
+export default function App() {
+  const buildingList = ["Manoir", "Auberge", "Gareyne", "Caserne A", "Caserne B"];
+  const [startDate, setStartDate] = useState("2025-06-23");
 
-
-function ShiftTracker() {
-  const [shifts, setShifts] = useState({
-    monday: { mStart: '', mEnd: '', aStart: '', aEnd: '', eStart: '', eEnd: '' },
-    tuesday: { mStart: '', mEnd: '', aStart: '', aEnd: '', eStart: '', eEnd: '' },
-    wednesday: { mStart: '', mEnd: '', aStart: '', aEnd: '', eStart: '', eEnd: '' },
-    thursday: { mStart: '', mEnd: '', aStart: '', aEnd: '', eStart: '', eEnd: '' },
-    friday: { mStart: '', mEnd: '', aStart: '', aEnd: '', eStart: '', eEnd: '' },
-    saturday: { mStart: '', mEnd: '', aStart: '', aEnd: '', eStart: '', eEnd: '' },
-    sunday: { mStart: '', mEnd: '', aStart: '', aEnd: '', eStart: '', eEnd: '' },
+  const [accommodationData, setAccommodationData] = useState(() => {
+    const saved = localStorage.getItem("accommodationData");
+    if (saved) return JSON.parse(saved);
+    return buildingList.map((b) => ({ building: b, bookings: [] }));
   });
 
-  const parseTime = (dayOffset, timeStr) => {
-    const [hours, minutes] = timeStr.split(":").map(Number);
-    const date = new Date(1970, 0, 1 + dayOffset, hours, minutes);
-    return date;
+  const [employees, setEmployees] = useState(() => {
+    const saved = localStorage.getItem("plannerData");
+    return saved
+      ? JSON.parse(saved)
+      : Array.from({ length: 5 }, (_, i) => defaultEmployee(`Employee ${i + 1}`));
+  });
+
+  const [history, setHistory] = useState([]);
+  const [future, setFuture] = useState([]);
+  const [lastAction, setLastAction] = useState(null);
+
+  const clone = (data) => JSON.parse(JSON.stringify(data));
+
+  const updateEmployees = (newEmployees, reason = "Update") => {
+    setHistory((prev) => [...prev, clone(employees)]);
+    setEmployees(clone(newEmployees));
+    setFuture([]);
+    setLastAction(reason);
   };
 
-  const calculateGap = (endTime, endDayOffset, startTime, startDayOffset) => {
-    if (!endTime || !startTime) return '';
-    const end = parseTime(endDayOffset, endTime);
-    const start = parseTime(startDayOffset, startTime);
-    const diffHours = (start - end) / (1000 * 60 * 60);
-    return diffHours > 0 ? diffHours.toFixed(1) : '';
+  const resetAll = () => {
+    if (window.confirm("Are you sure you want to reset all planning data?")) {
+      const initialEmployees = Array.from({ length: 5 }, (_, i) => defaultEmployee(`Employee ${i + 1}`));
+      const initialAccommodation = buildingList.map((b) => ({ building: b, bookings: [] }));
+      setEmployees(initialEmployees);
+      setAccommodationData(initialAccommodation);
+      setStartDate("2025-06-23"); // or dayjs().startOf("week").format("YYYY-MM-DD")
+      setHistory([]);
+      setFuture([]);
+      setLastAction("Reset");
+    }
   };
+  
 
-  const getNextDayStartTime = (nextShift) => {
-    return nextShift.mStart || nextShift.aStart || nextShift.eStart || '';
-  };
+  const undo = useCallback(() => {
+    if (history.length === 0) return;
+    const previous = history[history.length - 1];
+    setHistory(history.slice(0, -1));
+    setFuture((f) => [clone(employees), ...f]);
+    setEmployees(previous);
+    setLastAction("Undo");
+  }, [employees, history]);
 
-  const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  const redo = useCallback(() => {
+    if (future.length === 0) return;
+    const next = future[0];
+    setFuture(future.slice(1));
+    setHistory((h) => [...h, clone(employees)]);
+    setEmployees(next);
+    setLastAction("Redo");
+  }, [employees, future]);
+
+  useEffect(() => {
+    localStorage.setItem("plannerData", JSON.stringify(employees));
+  }, [employees]);
+
+  useEffect(() => {
+    localStorage.setItem("accommodationData", JSON.stringify(accommodationData));
+  }, [accommodationData]);
+
+  useEffect(() => {
+    const handler = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "z") {
+        e.preventDefault();
+        undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [undo, redo]);
+
+  const weekDays = [
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+  ];
 
   return (
-    <div className="container mx-auto p-4">
-      {days.map((day, index) => {
-        const shift = shifts[day];
-        const nextDay = days[(index + 1) % 7];
-        const nextShift = shifts[nextDay];
-        const lastEndTime = shift.eEnd || shift.aEnd || shift.mEnd;
-        const nextStartTime = getNextDayStartTime(nextShift);
+    <div className="h-screen overflow-hidden bg-white">
+      <div className="h-full flex flex-col gap-4 p-4">
+        {/* Toolbar */}
+        <div className="flex gap-2 items-center">
+          <button onClick={undo} disabled={history.length === 0} className="bg-gray-200 px-3 py-1 rounded">
+            Undo (Ctrl+Z)
+          </button>
+          <button onClick={redo} disabled={future.length === 0} className="bg-gray-200 px-3 py-1 rounded">
+            Redo (Ctrl+Y)
+          </button>
+          <button onClick={resetAll} className="bg-red-500 text-white px-3 py-1 rounded hover:bg-red-600">
+            Reset
+          </button>
+          {lastAction && (
+            <span className="ml-4 text-sm text-gray-600">Last: {lastAction}</span>
+          )}
+        </div>
 
-        const maGap = calculateGap(shift.mEnd, index, shift.aStart, index);
-        const aeGap = calculateGap(shift.aEnd, index, shift.eStart, index);
-        const nextDayGap = calculateGap(lastEndTime, index, nextStartTime, index + 1);
+        
 
-        return (
-          <div key={day} className="mb-4 p-4 border rounded">
-            <h2 className="text-xl font-bold capitalize">{day}</h2>
-            <div className="grid grid-cols-6 gap-2">
-              <input
-                type="time"
-                value={shift.mStart}
-                onChange={(e) => setShifts({ ...shifts, [day]: { ...shift, mStart: e.target.value } })}
-                className="border p-1"
-                placeholder="Morning Start"
-              />
-              <input
-                type="time"
-                value={shift.mEnd}
-                onChange={(e) => setShifts({ ...shifts, [day]: { ...shift, mEnd: e.target.value } })}
-                className="border p-1"
-                placeholder="Morning End"
-              />
-              <input
-                type="time"
-                value={shift.aStart}
-                onChange={(e) => setShifts({ ...shifts, [day]: { ...shift, aStart: e.target.value } })}
-                className="border p-1"
-                placeholder="Afternoon Start"
-              />
-              <input
-                type="time"
-                value={shift.aEnd}
-                onChange={(e) => setShifts({ ...shifts, [day]: { ...shift, aEnd: e.target.value } })}
-                className="border p-1"
-                placeholder="Afternoon End"
-              />
-              <input
-                type="time"
-                value={shift.eStart}
-                onChange={(e) => setShifts({ ...shifts, [day]: { ...shift, eStart: e.target.value } })}
-                className="border p-1"
-                placeholder="Evening Start"
-              />
-              <input
-                type="time"
-                value={shift.eEnd}
-                onChange={(e) => setShifts({ ...shifts, [day]: { ...shift, eEnd: e.target.value } })}
-                className="border p-1"
-                placeholder="Evening End"
-              />
-            </div>
-            <div className="mt-2">
-              <p>Morning-Afternoon Gap: {maGap} hours</p>
-              <p>Afternoon-Evening Gap: {aeGap} hours</p>
-              <p>Next Day Start Gap: {nextDayGap} hours</p>
-            </div>
-          </div>
-        );
-      })}
+        {/* Scrollable content */}
+        <div className="flex-1 overflow-auto border rounded-xl shadow-lg bg-white p-4">
+          <AccommodationPlanner
+            accommodationData={accommodationData}
+            setAccommodationData={setAccommodationData}
+            startDate={startDate}
+            setStartDate={setStartDate}
+          />
+          <WeeklyPlanner
+            employees={employees}
+            setEmployees={updateEmployees}
+            accommodationData={accommodationData}
+            startDate={startDate}
+          />
+          <MasterPlanner
+            employees={employees}
+            weekDays={weekDays}
+            accommodationData={accommodationData}
+          />
+        </div>
+      </div>
     </div>
   );
 }
-
-export default ShiftTracker;
