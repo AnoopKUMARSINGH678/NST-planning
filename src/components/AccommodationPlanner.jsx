@@ -1,12 +1,40 @@
+import { TextField } from "@mui/material"; 
+import { Select, MenuItem, FormControl, InputLabel } from "@mui/material";
 import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import dayjs from "dayjs";
 import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
 import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
+import { useStartDate } from "@/context/StartDateContext";
+import AddGroupDialog from "./AddGroupDialog";
+import { Button as MUIButton } from "@mui/material"; // optional, for a top toolbar button
+
+
 
 dayjs.extend(isSameOrAfter);
 dayjs.extend(isSameOrBefore);
+
+
+const isLightColor = (hex) => {
+  if (!hex || hex.length !== 7) return true;
+  const r = parseInt(hex.substr(1, 2), 16);
+  const g = parseInt(hex.substr(3, 2), 16);
+  const b = parseInt(hex.substr(5, 2), 16);
+  const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
+  return brightness > 186;
+};
+
+
+const buildingColorMap = {
+  "Manoir": "#fde68a",    // Light Yellow
+  "Auberge": "#dbeafe",   // Light Blue
+  "Gareyne": "#d9f99d",   // Light Green
+  "Caserne A": "#ffedd5", // Light Orange
+  "Caserne B": "#ffedd5", // Light Orange
+};
+
+
 
 const buildingList = ["Manoir", "Auberge", "Gareyne", "Caserne A", "Caserne B"];
 
@@ -16,10 +44,47 @@ const generateWeekDates = (start, days = 7) => {
   );
 };
 
+
+
 export default function AccommodationPlanner({ accommodationData,
-  setAccommodationData,
-  startDate,
-  setStartDate }) {
+  setAccommodationData, showForm = true, startDate, setStartDate // <-- default true
+  }) {
+
+    const [showAdd, setShowAdd] = useState(false);
+    const [editCtx, setEditCtx] = useState(null); // { bIndex, bookingIndex, booking }
+
+    const handleSaveFromDialog = (booking) => {
+  const updated = JSON.parse(JSON.stringify(accommodationData));
+
+  // ensure building bucket exists
+  let bIndex = updated.findIndex(b => b.building === booking.building);
+  if (bIndex === -1) {
+    updated.push({ building: booking.building, bookings: [] });
+    bIndex = updated.length - 1;
+  }
+
+  if (editCtx) {
+    // editing existing
+    updated[editCtx.bIndex].bookings[editCtx.bookingIndex] = {
+      ...updated[editCtx.bIndex].bookings[editCtx.bookingIndex],
+      ...booking,
+    };
+  } else {
+    // adding new
+    updated[bIndex].bookings.push(booking);
+  }
+
+  setAccommodationData(updated);
+  setShowAdd(false);
+  setEditCtx(null);
+};
+
+
+
+  const [selectedBookingIndex, setSelectedBookingIndex] = useState(0);
+
+  /*const { startDate, setStartDate } = useStartDate();
+  */
 
   const [form, setForm] = useState({
     building: "Auberge",
@@ -28,14 +93,17 @@ export default function AccommodationPlanner({ accommodationData,
     pax: "",
     startDate: "2025-06-23",
     endDate: "2025-06-24",
-    color: "#002b7f",
-    editIdx: null
+    color: buildingColorMap["Auberge"],
+    editIdx: null,
+    startShift: "Evening",   // ✅ new
+    endShift: "Morning",
   });
 
   const weekDates = generateWeekDates(startDate);
 
   const handleBooking = () => {
     if (!form.school.trim()) {
+      
       alert("Please enter a school name.");
       return;
     }
@@ -51,8 +119,11 @@ export default function AccommodationPlanner({ accommodationData,
       pax: form.pax,
       startDate: form.startDate,
       endDate: form.endDate,
-      color: form.color
+      color: form.color,
+      startShift: form.startShift,   // ✅ save shift info
+      endShift: form.endShift
     };
+    
 
     if (form.editIdx !== null) {
       target.bookings[form.editIdx] = booking;
@@ -68,9 +139,11 @@ export default function AccommodationPlanner({ accommodationData,
       pax: "",
       startDate: form.startDate,
       endDate: form.endDate,
-      color: "#002b7f",
-      editIdx: null
-    });
+      color: buildingColorMap[form.building],
+      editIdx: null,
+      startShift: "Evening",   
+      endShift: "Morning"
+    });    
   };
 
   const handleEdit = (bIndex, i) => {
@@ -83,6 +156,8 @@ export default function AccommodationPlanner({ accommodationData,
     updated[bIndex].bookings.splice(i, 1);
     setAccommodationData(updated);
   };
+
+  
 
   return (
     <div className="overflow-auto p-4 text-sm">
@@ -97,52 +172,20 @@ export default function AccommodationPlanner({ accommodationData,
         />
       </div>
 
-      {/* Booking Form */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-        <select
-          value={form.building}
-          onChange={(e) => setForm({ ...form, building: e.target.value })}
-          className="border rounded p-1"
-        >
-          {buildingList.map((b) => (
-            <option key={b} value={b}>{b}</option>
-          ))}
-        </select>
-        <Input
-          placeholder="School Name"
-          value={form.school}
-          onChange={(e) => setForm({ ...form, school: e.target.value })}
-        />
-        <Input
-          placeholder="Booking #"
-          value={form.number}
-          onChange={(e) => setForm({ ...form, number: e.target.value })}
-        />
-        <Input
-          placeholder="Pax"
-          type="number"
-          value={form.pax}
-          onChange={(e) => setForm({ ...form, pax: e.target.value })}
-        />
-        <Input
-          type="date"
-          value={form.startDate}
-          onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-        />
-        <Input
-          type="date"
-          value={form.endDate}
-          onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-        />
-        <input
-          type="color"
-          value={form.color}
-          onChange={(e) => setForm({ ...form, color: e.target.value })}
-        />
-        <Button onClick={handleBooking}>
-          {form.editIdx !== null ? "Save" : "Add Booking"}
-        </Button>
-      </div>
+    <div className="mb-4 flex gap-2">
+      <MUIButton variant="contained" onClick={() => { setEditCtx(null); setShowAdd(true); }}>
+        Add Booking
+      </MUIButton>
+     </div>
+
+     <AddGroupDialog
+      open={showAdd}
+      onClose={() => { setShowAdd(false); setEditCtx(null); }}
+      onSave={handleSaveFromDialog}
+      defaultStartDate={startDate}
+      initial={editCtx?.booking || null}
+    />
+
 
       {/* Table with sticky header and scrollable content */}
       <div className="border rounded shadow overflow-hidden">
@@ -162,68 +205,134 @@ export default function AccommodationPlanner({ accommodationData,
               </tr>
             </thead>
 
-            <tbody>
-              {accommodationData.map((building, bIndex) => (
-                <tr key={bIndex}>
-                  <td className="border p-2 font-bold text-left align-top">
-                    {building.building}
-                    {building.bookings.map((_, i) => (
-                      <div key={i} className="flex gap-2 mt-1">
-                        <Button size="sm" onClick={() => handleEdit(bIndex, i)}>Edit</Button>
-                        <Button size="sm" variant="destructive" onClick={() => handleDelete(bIndex, i)}>Delete</Button>
-                      </div>
-                    ))}
-                  </td>
-
-                  {/* Booking cells */}
-                  {(() => {
-                    const cells = [];
-                    for (let i = 0; i < weekDates.length; ) {
-                      const current = dayjs(weekDates[i]).format("YYYY-MM-DD");
-
-                      const booking = building.bookings.find((b) => {
-                        const start = dayjs(b.startDate).format("YYYY-MM-DD");
-                        const end = dayjs(b.endDate).format("YYYY-MM-DD");
-                        return current >= start && current <= end;
-                      });
-
-                      if (booking && current === dayjs(booking.startDate).format("YYYY-MM-DD")) {
-                        const span =
-                          dayjs(booking.endDate).diff(dayjs(booking.startDate), "day") + 1;
-
-                        cells.push(
-                          <td
-                            key={i}
-                            colSpan={span}
-                            className="border p-1"
-                            style={{
-                              backgroundColor: booking.color,
-                              color: "white",
-                              fontWeight: "bold",
-                              textAlign: "center",
-                            }}
-                          >
-                            <div className="leading-tight">
-                              {booking.school}
-                              <br />
-                              ({booking.number}) {booking.pax}
-                            </div>
-                          </td>
-                        );
-                        i += span;
-                      } else if (booking) {
-                        i++; // skip cells that are covered by colSpan
-                      } else {
-                        cells.push(<td key={i} className="border p-1" />);
-                        i++;
-                      }
-                    }
-                    return cells;
-                  })()}
-                </tr>
+      <tbody>
+          {accommodationData.map((building, bIndex) => (
+            <tr key={bIndex}>
+              <td className="border px-2 py-1 font-bold text-left align-middle bg-white w-32">
+                {building.building}
+                {building.bookings.length > 0 && (
+          <div className="flex flex-col gap-2 mt-2">
+            {/*<select
+              className="border rounded text-sm px-2 py-1"
+              onChange={(e) => setSelectedBookingIndex(+e.target.value)}
+            >
+              {building.bookings.map((b, i) => (
+                <option key={i} value={i}>
+                  {b.school} ({b.number})
+                </option>
               ))}
-            </tbody>
-          </table>
+            </select>
+
+            <div className="flex gap-2 mt-1">
+              <Button size="sm" onClick={() => handleEdit(bIndex, selectedBookingIndex)}>Edit</Button>
+              <Button size="sm" variant="destructive" onClick={() => handleDelete(bIndex, selectedBookingIndex)}>Delete</Button>
+            </div>*/}
+          </div>
+        )}
+
+      </td>
+
+      {weekDates.map((date, colIndex) => {
+        const bookings = building.bookings.filter(
+          (b) =>
+            dayjs(date).isSameOrAfter(b.startDate, "day") &&
+            dayjs(date).isSameOrBefore(b.endDate, "day")
+        );
+
+        // Remove duplicates across date range
+        const keySet = new Set();
+        const uniqueBookings = bookings.filter((b) => {
+          const key = `${b.school || b.group || b.groupName || b.name || "?"}::${b.number || ""}::${b.startDate}::${b.endDate}::${b.startShift || ""}::${b.endShift || ""}`;
+
+          if (keySet.has(key)) return false;
+          keySet.add(key);
+          return true;
+        });
+
+        return (
+          <td key={colIndex} className="border px-0 py-0 text-xs align-top">
+            <div className="flex flex-wrap gap-5">
+            {uniqueBookings.map((b, idx) => {
+              const isStart = dayjs(date).isSame(b.startDate, "day");
+              const isEnd = dayjs(date).isSame(b.endDate, "day");
+
+              return (
+                <div
+  key={idx}
+  className="relative group text-xs px-2 py-1 text-center truncate cursor-pointer"
+  style={{
+    backgroundColor: b.color,
+    flex: "1 1 45%",
+    minWidth: "80px",
+    fontWeight: 500,
+    color: "#000",
+    borderRadius:
+      isStart && isEnd
+        ? "9999px"
+        : isStart
+        ? "9999px 0 0 9999px"
+        : isEnd
+        ? "0 9999px 9999px 0"
+        : "0",
+    borderRight: isEnd ? "1px solid #ccc" : "none",
+    borderLeft: isStart ? "1px solid #ccc" : "none",
+     /** ✅ Center vertically in cell **/
+    marginTop: "6px",      // pushes it down from the top
+    marginBottom: "6px",   // keeps space at bottom
+  }}
+>
+  {/* School text */}
+  {b.school} ({b.pax})
+
+  
+  {/* Hover buttons */}
+ <div className="absolute inset-0 flex items-center   justify-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+    {(() => {
+      // Find the global index of this booking in the building bucket
+      const bookingIndex = building.bookings.findIndex(orig =>
+        orig.school === b.school &&
+        orig.number === b.number &&
+        orig.startDate === b.startDate &&
+        orig.endDate === b.endDate
+      );
+
+      return (
+        <>
+          <button
+            onClick={() => {
+              setEditCtx({ bIndex, bookingIndex, booking: { building: building.building, ...building.bookings[bookingIndex] } });
+              setShowAdd(true);
+            }}
+            className="bg-white/80 hover:bg-white text-blue-600 rounded-full p-1 shadow"
+            title="Edit"
+          >
+            ✏️
+          </button>
+          <button
+            onClick={() => handleDelete(bIndex, bookingIndex)}
+            className="bg-white/80 hover:bg-white text-red-600 rounded-full p-1 shadow"
+            title="Delete"
+          >
+            🗑
+          </button>
+        </>
+      );
+    })()}
+  </div>
+
+</div>
+
+              );
+            })}
+          </div>
+
+          </td>
+        );
+      })}
+    </tr>
+  ))}
+    </tbody>
+      </table>
         </div>
       </div>
     </div>
